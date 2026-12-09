@@ -1,48 +1,335 @@
 {% extends "base.html" %}
-{% block title %}DMs · Reel Link Button{% endblock %}
+{% block title %}Messages · Reel Link Button{% endblock %}
+{% block mainclass %}screen-main{% endblock %}
 {% block content %}
-<h1>Messages</h1>
-{% if not dms %}
-  <p class="muted">No links yet. Tap <strong>Get link</strong> on a Reel in the feed and the link will show up here.</p>
+{% set current_mode = mode|default('trust') %}
+<header class="ig-screen-header">
+  <a href="{{ url_for('feed', rank=current_mode) }}" class="ig-back" aria-label="Back to Reels">
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
+  </a>
+  <div class="ig-header-title">
+    <h1>Messages</h1>
+    <span class="ig-header-sub">@you &middot; Direct</span>
+  </div>
+  <span class="ig-header-action" aria-hidden="true">
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
+  </span>
+</header>
+
+<div class="dm-tabs" aria-hidden="true">
+  <span class="dm-tab active">Link requests</span>
+  <span class="dm-tab">Primary</span>
+  <span class="dm-tab">General</span>
+</div>
+
+<div class="dm-thread-list">
+{% if not dms and not keyword_dms %}
+  <div class="dm-empty">
+    <div class="dm-empty-icon" aria-hidden="true">
+      <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M22 3L9.2 14.3"/><path d="M22 3L14.5 21l-5.3-6.7L2 10.5 22 3z"/></svg>
+    </div>
+    <p class="dm-empty-title">No requested links yet</p>
+    {% if current_mode == 'naive' %}
+      <p class="muted">Comment a keyword (like <strong>LINK</strong>) on any Reel in the feed and the creator's DM bot will message you here.</p>
+    {% else %}
+      <p class="muted">Tap <strong>Get link</strong> on any Reel in the feed and your link card will appear here.</p>
+    {% endif %}
+    <a href="{{ url_for('feed', rank=current_mode) }}" class="dm-empty-cta">Browse Reels</a>
+  </div>
 {% endif %}
-{% for d in dms %}
-<article class="dm" data-dm="{{ d.id }}">
-  <div class="who">@{{ d.handle }}</div>
-  <p>Here's the link for <strong>{{ d.product }}</strong>:</p>
-  <p class="url">{{ d.link_url }}</p>
-  <div class="actions">
-    <button class="btn small" data-click="{{ d.id }}">Open link</button>
-    <button class="btn small ghost" data-report="{{ d.id }}" {% if d.reported_ts %}disabled{% endif %}>
-      {% if d.reported_ts %}Reported{% else %}Report this link{% endif %}
-    </button>
-    {% if d.creator_id %}<button class="btn small ghost" data-unfollow="{{ d.creator_id }}">Unfollow</button>{% endif %}
+
+{% for kd in keyword_dms %}
+<article class="dm dm-keyword-thread" data-keyword-dm="{{ kd.id }}">
+  <div class="dm-chat-head">
+    <span class="creator-ring sm" aria-hidden="true">
+      <span class="creator-avatar">{{ kd.handle[0]|upper }}</span>
+    </span>
+    <div class="dm-chat-meta">
+      <div class="who">@{{ kd.handle }}</div>
+      <div class="dm-time">Automated bot &middot; Keyword &ldquo;{{ kd.keyword }}&rdquo;</div>
+    </div>
+    <span class="dm-status-dot {{ 'dot-locked' if not kd.unlocked }}" aria-hidden="true"></span>
+  </div>
+
+  <div class="dm-safety-banner" {% if not kd.paused %}hidden{% endif %}>
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+    <span>Link paused after community reports</span>
+  </div>
+
+  <div class="dm-bubble-row">
+    <div class="dm-bubble">
+      Thanks for commenting {{ kd.keyword }}! 👋 Before I share it, please make sure you follow @{{ kd.handle }}, then reply YES below.
+    </div>
+  </div>
+
+  <div class="dm-gate-area" id="kd-gate-{{ kd.id }}" {% if kd.unlocked %}hidden{% endif %}>
+    <div class="dm-follow-banner">
+      {% if kd.creator_id in following %}
+        <span class="dm-following-pill">Following @{{ kd.handle }} ✓</span>
+      {% else %}
+        <div class="dm-follow-banner-text">Step 1: Follow creator to unlock</div>
+        <button type="button" class="btn dm-follow-btn" data-follow="{{ kd.creator_id }}" data-kd="{{ kd.id }}">
+          Follow @{{ kd.handle }}
+        </button>
+      {% endif %}
+    </div>
+
+    <div class="dm-chat-log" id="kd-log-{{ kd.id }}">
+      {% if kd.last_reply %}
+      <div class="dm-bubble-row dm-bubble-row-out">
+        <div class="dm-bubble-out">{{ kd.last_reply }}</div>
+      </div>
+      {% endif %}
+      {% if kd.bot_error %}
+      <div class="dm-bubble-row">
+        <div class="dm-bubble dm-bubble-warn">{{ kd.bot_error }}</div>
+      </div>
+      {% endif %}
+    </div>
+
+    <div class="dm-reply-wrap">
+      <div class="kw-chip-row">
+        <button type="button" class="kw-chip" data-fill-reply="{{ kd.id }}">Tap to reply &ldquo;YES&rdquo;</button>
+      </div>
+      <form class="dm-reply-form" data-kd-reply="{{ kd.id }}">
+        <input type="text" class="dm-reply-input" id="kd-reply-input-{{ kd.id }}" placeholder="Message @{{ kd.handle }}…" autocomplete="off" />
+        <button type="submit" class="dm-send-btn">Send</button>
+      </form>
+    </div>
+  </div>
+
+  <div class="dm-unlocked-area" id="kd-unlocked-{{ kd.id }}" {% if not kd.unlocked %}hidden{% endif %}>
+    <div class="dm-bubble-row dm-bubble-row-out">
+      <div class="dm-bubble-out">{{ kd.last_reply or 'YES' }}</div>
+    </div>
+    <div class="dm-bubble-row">
+      <div class="dm-bubble">
+        You're following! Here's the link for <strong>{{ kd.product }}</strong>:
+      </div>
+    </div>
+    <div class="dm-link-card">
+      <div class="dm-link-preview">
+        <div class="dm-link-thumb" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
+        </div>
+        <div class="dm-link-info">
+          <div class="dm-link-title">{{ kd.product }}</div>
+          <div class="url">{{ kd.link_url }}</div>
+        </div>
+      </div>
+      <button class="btn dm-open-btn" data-click="{{ kd.dm_id or '' }}">
+        {% if kd.clicked_ts %}Open link &middot; Opened{% else %}Open link{% endif %}
+      </button>
+    </div>
+    <div class="actions dm-secondary-actions">
+      <button class="btn small ghost dm-muted-btn" data-report="{{ kd.dm_id or '' }}" {% if kd.reported_ts %}disabled{% endif %}>
+        {% if kd.reported_ts %}Reported{% else %}Report link{% endif %}
+      </button>
+      <span class="dm-action-sep" aria-hidden="true">&middot;</span>
+      <button class="btn small ghost dm-muted-btn" data-unfollow="{{ kd.creator_id }}">Unfollow</button>
+    </div>
   </div>
 </article>
 {% endfor %}
+
+{% for d in dms %}
+<article class="dm" data-dm="{{ d.id }}">
+  <div class="dm-chat-head">
+    <span class="creator-ring sm" aria-hidden="true">
+      <span class="creator-avatar">{{ d.handle[0]|upper }}</span>
+    </span>
+    <div class="dm-chat-meta">
+      <div class="who">@{{ d.handle }}</div>
+      <div class="dm-time">Automated link &middot; via Reel</div>
+    </div>
+    <span class="dm-status-dot" aria-hidden="true"></span>
+  </div>
+
+  <div class="dm-safety-banner" {% if not d.paused %}hidden{% endif %}>
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+    <span>Link paused after community reports</span>
+  </div>
+
+  <div class="dm-bubble-row">
+    <div class="dm-bubble">
+      Here's the link for <strong>{{ d.product }}</strong> you requested:
+    </div>
+  </div>
+
+  <div class="dm-link-card">
+    <div class="dm-link-preview">
+      <div class="dm-link-thumb" aria-hidden="true">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
+      </div>
+      <div class="dm-link-info">
+        <div class="dm-link-title">{{ d.product }}</div>
+        <div class="url">{{ d.link_url }}</div>
+      </div>
+    </div>
+    <button class="btn dm-open-btn" data-click="{{ d.id }}">
+      {% if d.clicked_ts %}Open link &middot; Opened{% else %}Open link{% endif %}
+    </button>
+  </div>
+
+  <div class="actions dm-secondary-actions">
+    <button class="btn small ghost dm-muted-btn" data-report="{{ d.id }}" {% if d.reported_ts %}disabled{% endif %}>
+      {% if d.reported_ts %}Reported{% else %}Report link{% endif %}
+    </button>
+    <span class="dm-action-sep" aria-hidden="true">&middot;</span>
+    {% if d.creator_id %}<button class="btn small ghost dm-muted-btn" data-unfollow="{{ d.creator_id }}">Unfollow</button>{% endif %}
+  </div>
+</article>
+{% endfor %}
+</div>
 {% endblock %}
 
 {% block scripts %}
 <script>
-  const post = (url) => fetch(url, { method: 'POST' }).then(r => r.json());
+  const post = (url, body) => fetch(url, {
+    method: 'POST',
+    headers: body ? { 'Content-Type': 'application/json' } : undefined,
+    body: body ? JSON.stringify(body) : undefined,
+  }).then(r => r.json());
 
-  document.querySelectorAll('[data-click]').forEach(b => b.addEventListener('click', async () => {
-    const data = await post(`/api/dm/${b.dataset.click}/click`);
-    toast(data.ok ? 'Link click recorded (demo links do not open).' : 'Could not record click.');
-  }));
-
-  document.querySelectorAll('[data-report]').forEach(b => b.addEventListener('click', async () => {
-    const data = await post(`/api/dm/${b.dataset.report}/report`);
-    if (data.ok) {
-      b.textContent = 'Reported'; b.disabled = true;
-      toast(data.paused
-        ? `Thanks. This creator's link button is now paused for review (${data.reports} reports).`
-        : `Thanks. Report received (${data.reports} so far on this Reel).`);
+  document.addEventListener('click', async (e) => {
+    const clickBtn = e.target.closest('[data-click]');
+    if (clickBtn) {
+      const dmId = clickBtn.dataset.click;
+      if (!dmId) return;
+      const data = await post(`/api/dm/${dmId}/click`);
+      if (data.ok) {
+        clickBtn.textContent = 'Open link · Opened';
+        toast('Link click recorded (demo links do not open).');
+      } else {
+        toast('Could not record click.');
+      }
+      return;
     }
-  }));
 
-  document.querySelectorAll('[data-unfollow]').forEach(b => b.addEventListener('click', async () => {
-    const data = await post(`/api/creator/${b.dataset.unfollow}/unfollow`);
-    toast(data.changed ? 'Unfollowed.' : 'You were not following this account.');
-  }));
+    const reportBtn = e.target.closest('[data-report]');
+    if (reportBtn) {
+      const dmId = reportBtn.dataset.report;
+      if (!dmId) return;
+      const data = await post(`/api/dm/${dmId}/report`);
+      if (data.ok) {
+        reportBtn.textContent = 'Reported';
+        reportBtn.disabled = true;
+        if (data.paused) {
+          const card = reportBtn.closest('.dm');
+          const banner = card && card.querySelector('.dm-safety-banner');
+          if (banner) banner.hidden = false;
+        }
+        toast(data.paused
+          ? `Thanks. This creator's link button is now paused for review (${data.reports} reports).`
+          : `Thanks. Report received (${data.reports} so far on this Reel).`);
+      }
+      return;
+    }
+
+    const unfollowBtn = e.target.closest('[data-unfollow]');
+    if (unfollowBtn) {
+      const data = await post(`/api/creator/${unfollowBtn.dataset.unfollow}/unfollow`);
+      if (data.changed) {
+        unfollowBtn.textContent = 'Unfollowed';
+        unfollowBtn.disabled = true;
+      }
+      toast(data.changed ? 'Unfollowed.' : 'You were not following this account.');
+      return;
+    }
+
+    const followBtn = e.target.closest('[data-follow]');
+    if (followBtn) {
+      const cid = followBtn.dataset.follow;
+      followBtn.disabled = true;
+      const data = await post(`/api/creator/${cid}/follow`);
+      if (data.ok) {
+        const banner = followBtn.closest('.dm-follow-banner');
+        if (banner) {
+          const handle = followBtn.textContent.replace('Follow ', '').trim();
+          banner.innerHTML = '';
+          const pill = document.createElement('span');
+          pill.className = 'dm-following-pill';
+          pill.textContent = `Following ${handle} ✓`;
+          banner.appendChild(pill);
+        }
+        toast('Followed! Now reply YES below to unlock the link.');
+      } else {
+        followBtn.disabled = false;
+      }
+      return;
+    }
+
+    const fillReply = e.target.closest('[data-fill-reply]');
+    if (fillReply) {
+      const input = document.getElementById('kd-reply-input-' + fillReply.dataset.fillReply);
+      if (input) {
+        input.value = 'YES';
+        input.focus();
+      }
+    }
+  });
+
+  document.querySelectorAll('[data-kd-reply]').forEach(form => {
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const kdId = form.dataset.kdReply;
+      const input = document.getElementById('kd-reply-input-' + kdId);
+      const text = input ? input.value.trim() : '';
+      if (!text) { toast('Type YES to reply.'); return; }
+      const sendBtn = form.querySelector('.dm-send-btn');
+      if (sendBtn) sendBtn.disabled = true;
+      try {
+        const data = await post(`/api/keyword_dm/${kdId}/reply`, { text });
+        if (!data.ok) {
+          toast(data.message || 'Could not send reply.');
+          return;
+        }
+        if (data.unlocked) {
+          const gate = document.getElementById('kd-gate-' + kdId);
+          const unlocked = document.getElementById('kd-unlocked-' + kdId);
+          if (gate) gate.hidden = true;
+          if (unlocked) {
+            const out = unlocked.querySelector('.dm-bubble-out');
+            if (out) out.textContent = data.reply;
+            const openBtn = unlocked.querySelector('[data-click]');
+            if (openBtn) openBtn.dataset.click = data.dm_id;
+            const repBtn = unlocked.querySelector('[data-report]');
+            if (repBtn) {
+              repBtn.dataset.report = data.dm_id;
+              if (data.reported_ts) { repBtn.textContent = 'Reported'; repBtn.disabled = true; }
+            }
+            unlocked.hidden = false;
+          }
+          const card = form.closest('.dm');
+          const dot = card && card.querySelector('.dm-status-dot');
+          if (dot) dot.classList.remove('dot-locked');
+          toast('Link unlocked!');
+        } else {
+          const log = document.getElementById('kd-log-' + kdId);
+          if (log) {
+            log.innerHTML = '';
+            const outRow = document.createElement('div');
+            outRow.className = 'dm-bubble-row dm-bubble-row-out';
+            const outBubble = document.createElement('div');
+            outBubble.className = 'dm-bubble-out';
+            outBubble.textContent = data.reply;
+            outRow.appendChild(outBubble);
+
+            const botRow = document.createElement('div');
+            botRow.className = 'dm-bubble-row';
+            const botBubble = document.createElement('div');
+            botBubble.className = 'dm-bubble dm-bubble-warn';
+            botBubble.textContent = data.bot_message;
+            botRow.appendChild(botBubble);
+
+            log.append(outRow, botRow);
+          }
+          if (input) input.value = '';
+        }
+      } finally {
+        if (sendBtn) sendBtn.disabled = false;
+      }
+    });
+  });
 </script>
 {% endblock %}

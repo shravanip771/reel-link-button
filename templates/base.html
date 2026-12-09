@@ -7,21 +7,95 @@
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
 <body>
-  <header class="topbar">
-    <div class="brand">Reel Link Button <span class="tag">prototype</span></div>
-    <nav>
-      <a href="{{ url_for('feed') }}" class="{{ 'on' if request.endpoint == 'feed' }}">Feed</a>
-      <a href="{{ url_for('dms') }}" class="{{ 'on' if request.endpoint == 'dms' }}">DMs</a>
-      <a href="{{ url_for('dashboard') }}" class="{{ 'on' if request.endpoint == 'dashboard' }}">Dashboard</a>
-    </nav>
-  </header>
-  <main class="{% block mainclass %}narrow{% endblock %}">
-    {% block content %}{% endblock %}
-  </main>
-  <footer class="foot">
-    Independent student prototype with synthetic data. Not affiliated with or endorsed by Instagram or Meta.
-  </footer>
-  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <div class="proto-stage">
+    <aside class="proto-controls" aria-label="Prototype Controls">
+      <div class="proto-head">
+        <span class="proto-eyebrow">Prototype Controls</span>
+        <span class="tag">Interactive Demo</span>
+      </div>
+
+      {% set current_mode = mode|default('trust') %}
+      <div class="proto-group">
+        <div class="proto-label">Screens</div>
+        <nav class="proto-nav" aria-label="Prototype navigation">
+          <a href="{{ url_for('feed', rank=current_mode) }}" class="{{ 'on' if request.endpoint == 'feed' }}">Reels Feed</a>
+          <a href="{{ url_for('dms', rank=current_mode) }}" class="{{ 'on' if request.endpoint == 'dms' }}">DMs</a>
+          <a href="{{ url_for('dashboard', rank=current_mode) }}" class="{{ 'on' if request.endpoint == 'dashboard' }}">Creator Insights</a>
+        </nav>
+      </div>
+
+      <div class="proto-group">
+        <div class="proto-label">Product Experience &amp; Ranking</div>
+        <div class="seg" role="group" aria-label="Feed ranking" data-rank-mode="{{ current_mode }}">
+          <a href="{{ url_for('feed', rank='trust') }}" class="{{ 'on' if current_mode == 'trust' }}">Your Solution (Trust Button)</a>
+          <a href="{{ url_for('feed', rank='naive') }}" class="{{ 'on' if current_mode == 'naive' }}">Old Way (Comment "LINK")</a>
+        </div>
+        {% if current_mode == 'naive' %}
+        <div class="mode-banner is-naive" role="status">
+          Today's Friction: No link button—users must comment 'LINK', check DMs, follow, and reply 'YES' just to unlock one link (and bots still game raw engagement).
+        </div>
+        {% else %}
+        <div class="mode-banner is-trust" role="status">
+          1-Tap Solution: Replaces 'LINK' comment spam with a native button, delivers the link in 1 tap, and filters out bot taps so @study.with.sneha hits #1.
+        </div>
+        {% endif %}
+      </div>
+
+      <div class="proto-actions">
+        <button class="proto-reset" id="reset" type="button">Reset demo data</button>
+      </div>
+
+      <footer class="foot">
+        Independent student prototype &bull; Synthetic demo data. Not affiliated with Instagram or Meta.
+      </footer>
+    </aside>
+
+    <div class="phone-frame" role="region" aria-label="Mobile app prototype">
+      <div class="status-bar {{ 'status-overlay' if request.endpoint == 'feed' else '' }}" aria-hidden="true">
+        <span class="status-time">9:41</span>
+        <span class="status-island"></span>
+        <span class="status-icons">
+          <svg width="15" height="10" viewBox="0 0 15 10" fill="currentColor"><rect x="0" y="6" width="2.5" height="4" rx="0.6"/><rect x="4" y="4" width="2.5" height="6" rx="0.6"/><rect x="8" y="2" width="2.5" height="8" rx="0.6"/><rect x="12" y="0" width="2.5" height="10" rx="0.6"/></svg>
+          <svg width="14" height="10" viewBox="0 0 14 10" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M1.5 3.5a7.8 7.8 0 0 1 11 0"/><path d="M3.8 6a4.5 4.5 0 0 1 6.4 0"/><circle cx="7" cy="8.5" r="1" fill="currentColor" stroke="none"/></svg>
+          <svg width="22" height="11" viewBox="0 0 22 11" fill="none"><rect x="0.75" y="0.75" width="17.5" height="9.5" rx="2.5" stroke="currentColor" stroke-opacity="0.45" stroke-width="1.2"/><rect x="2.5" y="2.5" width="14" height="6" rx="1.2" fill="currentColor"/><path d="M19.8 3.8v3.4a1.4 1.4 0 0 0 0-3.4z" fill="currentColor" fill-opacity="0.45"/></svg>
+        </span>
+      </div>
+
+      <div class="phone-scroll" id="phone-scroll">
+        <main class="{% block mainclass %}narrow{% endblock %}">
+          {% block content %}{% endblock %}
+        </main>
+      </div>
+
+      <nav class="ig-tabbar" aria-label="App navigation">
+        <a href="{{ url_for('feed', rank=current_mode) }}" class="ig-tab {{ 'on' if request.endpoint == 'feed' }}" aria-label="Reels Feed" title="Reels Feed">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="{{ 'currentColor' if request.endpoint == 'feed' else 'none' }}" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="2" y="3" width="20" height="18" rx="4"/>
+            <path d="M2 8.5h20" stroke="{{ '#000' if request.endpoint == 'feed' else 'currentColor' }}"/>
+            <path d="M7.5 3l3 5.5M14.5 3l3 5.5" stroke="{{ '#000' if request.endpoint == 'feed' else 'currentColor' }}"/>
+            <polygon points="10,12 16,15 10,18" fill="{{ '#000' if request.endpoint == 'feed' else 'currentColor' }}" stroke="none"/>
+          </svg>
+        </a>
+        <a href="{{ url_for('dms', rank=current_mode) }}" class="ig-tab {{ 'on' if request.endpoint == 'dms' }}" aria-label="DMs" title="Direct Messages">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="{{ 'currentColor' if request.endpoint == 'dms' else 'none' }}" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M22 3L9.2 14.3"/>
+            <path d="M22 3L14.5 21l-5.3-6.7L2 10.5 22 3z"/>
+          </svg>
+        </a>
+        <a href="{{ url_for('dashboard', rank=current_mode) }}" class="ig-tab {{ 'on' if request.endpoint == 'dashboard' }}" aria-label="Creator Insights" title="Creator Insights">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="{{ '2.3' if request.endpoint == 'dashboard' else '1.8' }}" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="12" width="4" height="8" rx="1"/>
+            <rect x="10" y="7" width="4" height="13" rx="1"/>
+            <rect x="17" y="4" width="4" height="16" rx="1"/>
+          </svg>
+        </a>
+      </nav>
+      <div class="home-indicator" aria-hidden="true"><span></span></div>
+
+      <div id="toast" class="toast" role="status" aria-live="polite"></div>
+    </div>
+  </div>
+
   <script>
     function toast(msg) {
       const t = document.getElementById('toast');
@@ -29,6 +103,22 @@
       t.classList.add('show');
       clearTimeout(window.__toastTimer);
       window.__toastTimer = setTimeout(() => t.classList.remove('show'), 3200);
+    }
+
+    const resetBtn = document.getElementById('reset');
+    if (resetBtn) {
+      resetBtn.addEventListener('click', async () => {
+        resetBtn.disabled = true;
+        resetBtn.textContent = 'Resetting…';
+        try {
+          await fetch('/api/reset', { method: 'POST' });
+          location.reload();
+        } catch (e) {
+          resetBtn.disabled = false;
+          resetBtn.textContent = 'Reset demo data';
+          toast('Could not reset demo data.');
+        }
+      });
     }
   </script>
   {% block scripts %}{% endblock %}

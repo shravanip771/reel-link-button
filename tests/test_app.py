@@ -145,3 +145,38 @@ def test_public_count_excludes_discounted_taps(app, reel_id):
         m = metrics.compute_reel(database.get_db(), rid)
     assert m["raw_taps"] > 3000 and m["valid_taps"] < 100
     assert m["public_count"] == str(m["valid_taps"])
+
+
+def test_naive_mode_shows_comment_form_instead_of_get_link_button(client):
+    naive_html = client.get("/?rank=naive").get_data(as_text=True)
+    trust_html = client.get("/?rank=trust").get_data(as_text=True)
+    assert "data-comment-form=" in naive_html
+    assert "data-tap=" not in naive_html
+    assert "data-tap=" in trust_html
+    assert "Get link + Follow" in trust_html
+
+
+def test_keyword_comment_follow_gate_and_yes_unlock_flow(client, reel_id, query):
+    rid = reel_id("meera.bangles")
+    cid = query("SELECT creator_id FROM reels WHERE id = ?", (rid,))[0][0]
+
+    res = client.post(f"/api/reel/{rid}/comment", json={"body": "LINK"})
+    data = res.get_json()
+    assert res.status_code == 200 and data["ok"] and data["triggered_dm"]
+    kd_id = query("SELECT id FROM keyword_dms WHERE user_id = 1 AND reel_id = ?", (rid,))[0][0]
+
+    dms_html = client.get("/dms?rank=naive").get_data(as_text=True)
+    assert "Thanks for commenting LINK!" in dms_html
+    assert "Follow @meera.bangles" in dms_html
+
+    # Replying YES before following must warn and keep link locked.
+    early = client.post(f"/api/keyword_dm/{kd_id}/reply", json={"text": "YES"}).get_json()
+    assert early["ok"] and not early["unlocked"]
+    assert "haven't followed @meera.bangles yet" in early["bot_message"]
+
+    # Follow creator, then reply YES to unlock and create clickable DM.
+    assert client.post(f"/api/creator/{cid}/follow").get_json()["following"]
+    unlocked = client.post(f"/api/keyword_dm/{kd_id}/reply", json={"text": "YES"}).get_json()
+    assert unlocked["ok"] and unlocked["unlocked"] and unlocked["dm_id"]
+    assert len(query("SELECT 1 FROM dms WHERE id = ?", (unlocked["dm_id"],))) == 1
+

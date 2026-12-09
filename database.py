@@ -6,6 +6,7 @@ import sqlite3
 from flask import current_app, g
 
 SCHEMA = """
+DROP TABLE IF EXISTS keyword_dms;
 DROP TABLE IF EXISTS comments;
 DROP TABLE IF EXISTS dms;
 DROP TABLE IF EXISTS follows;
@@ -77,10 +78,23 @@ CREATE TABLE comments (
     is_creator INTEGER NOT NULL DEFAULT 0       -- 1 when the creator replied
 );
 
+CREATE TABLE keyword_dms (
+    id          INTEGER PRIMARY KEY,
+    user_id     INTEGER NOT NULL REFERENCES users(id),
+    reel_id     INTEGER NOT NULL REFERENCES reels(id),
+    keyword     TEXT NOT NULL,
+    ts          TEXT NOT NULL,
+    unlocked    INTEGER NOT NULL DEFAULT 0,
+    last_reply  TEXT,
+    bot_error   TEXT,
+    UNIQUE (user_id, reel_id)
+);
+
 CREATE INDEX idx_comments_reel ON comments(reel_id);
 CREATE INDEX idx_taps_reel ON taps(reel_id);
 CREATE INDEX idx_dms_reel ON dms(reel_id);
 CREATE INDEX idx_follows_reel ON follows(via_reel_id);
+CREATE INDEX idx_keyword_dms_user ON keyword_dms(user_id);
 """
 
 
@@ -102,7 +116,7 @@ def schema_is_current(path: str) -> bool:
         have = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
     finally:
         conn.close()
-    return {"users", "reels", "taps", "follows", "dms", "comments"} <= have
+    return {"users", "reels", "taps", "follows", "dms", "comments", "keyword_dms"} <= have
 
 
 def get_db() -> sqlite3.Connection:

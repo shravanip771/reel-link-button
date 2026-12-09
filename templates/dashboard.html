@@ -1,94 +1,153 @@
 {% extends "base.html" %}
-{% block title %}Dashboard · Reel Link Button{% endblock %}
-{% block mainclass %}wide{% endblock %}
+{% block title %}Creator Insights · Reel Link Button{% endblock %}
+{% block mainclass %}screen-main{% endblock %}
 {% block content %}
-<h1>Creator &amp; trust dashboard</h1>
-<p class="muted">All numbers come from synthetic events. Click through the feed and DMs, then refresh to watch them move.</p>
-
-<section class="tiles">
-  <div class="tile"><div class="big">{{ '{:,}'.format(totals.raw) }}</div><div>raw taps recorded</div></div>
-  <div class="tile"><div class="big">{{ '{:,}'.format(totals.valid) }}</div><div>taps that count after filters</div></div>
-  <div class="tile">
-    <div class="big">{{ '%.1f'|format(100 * (totals.fake - totals.fake_kept) / totals.fake if totals.fake else 0) }}%</div>
-    <div>of simulated fake taps removed</div>
+<header class="ig-screen-header">
+  <a href="{{ url_for('feed', rank=mode|default('trust')) }}" class="ig-back" aria-label="Back to Reels">
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
+  </a>
+  <div class="ig-header-title">
+    <h1>Creator Insights</h1>
+    <span class="ig-header-sub">Professional Dashboard &middot; Trust Overview</span>
   </div>
-  <div class="tile">
-    <div class="big">{{ '%.1f'|format(100 * totals.organic_dropped / totals.organic if totals.organic else 0) }}%</div>
-    <div>of genuine taps wrongly removed</div>
-  </div>
-</section>
-<p class="muted small">The last two tiles grade the filters against labels that only exist in the simulation. Real traffic has no such labels, which is why the thresholds would need tuning on real data.</p>
+  <span class="ig-header-action" aria-hidden="true">
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
+  </span>
+</header>
 
-<h2>Per-Reel results</h2>
-<div class="tablewrap">
-<table>
-  <thead>
-    <tr>
-      <th>Creator</th><th>Raw taps</th><th>Count shown</th><th>Taps / views</th><th>Link click rate</th>
-      <th>7-day follow retention</th><th>Reports</th><th>Raw-tap rank</th><th>Trust rank</th><th>Status</th>
-    </tr>
-  </thead>
-  <tbody>
+<div class="insights-body">
+  <div class="insights-section-head">
+    <h2>Trust &amp; Filter Overview</h2>
+    <span class="insights-period">Synthetic dataset</span>
+  </div>
+
+  <section class="tiles">
+    <div class="tile">
+      <div class="tile-label">Raw taps recorded</div>
+      <div class="big">{{ '{:,}'.format(totals.raw) }}</div>
+    </div>
+    <div class="tile">
+      <div class="tile-label">Verified taps kept</div>
+      <div class="big">{{ '{:,}'.format(totals.valid) }}</div>
+    </div>
+    <div class="tile">
+      <div class="tile-label">Fake taps filtered</div>
+      <div class="big accent-green">{{ '%.1f'|format(100 * (totals.fake - totals.fake_kept) / totals.fake if totals.fake else 0) }}%</div>
+    </div>
+    <div class="tile">
+      <div class="tile-label">Genuine taps dropped</div>
+      <div class="big">{{ '%.1f'|format(100 * totals.organic_dropped / totals.organic if totals.organic else 0) }}%</div>
+    </div>
+  </section>
+
+  <div class="insights-section-head">
+    <h2>Reel Performance</h2>
+    <span class="insights-period">Ranked by Trust</span>
+  </div>
+
+  <div class="insight-cards">
   {% for m in items %}
     {% set move = naive_rank[m.id] - trust_rank[m.id] %}
-    <tr>
-      <td><strong>@{{ m.handle }}</strong><div class="muted small">{{ m.product }}</div></td>
-      <td>{{ '{:,}'.format(m.raw_taps) }}</td>
-      <td>{{ m.public_count }}</td>
-      <td>{{ '%.1f'|format(100 * m.raw_tap_rate) }}%</td>
-      <td>{% if m.dms == 0 %}n/a{% else %}{{ '%.0f'|format(100 * m.click_rate) }}%{% endif %}</td>
-      <td>{% if m.retention is none %}n/a (no follow gate){% elif m.mature_follows == 0 %}n/a{% else %}{{ '%.0f'|format(100 * m.retention) }}%{% endif %}</td>
-      <td>{{ m.reports }}{% if m.dms %} <span class="muted small">({{ '%.1f'|format(100 * m.report_rate) }}%)</span>{% endif %}</td>
-      <td>#{{ naive_rank[m.id] }}</td>
-      <td>#{{ trust_rank[m.id] }}
-        {% if move > 0 %}<span class="up">▲ {{ move }}</span>{% elif move < 0 %}<span class="down">▼ {{ -move }}</span>{% endif %}
-      </td>
-      <td>
-        {% if not m.button_enabled %}<span class="chip">Not eligible</span>
-        {% elif m.paused %}<span class="chip bad">Paused</span>
-        {% elif m.discounted > 0.5 * m.raw_taps and m.raw_taps > 0 %}<span class="chip warn">Taps discounted</span>
-        {% else %}<span class="chip ok">Live</span>{% endif %}
-      </td>
-    </tr>
+    {% set click_pct = (100 * m.click_rate)|round(1) if m.dms > 0 else 0 %}
+    {% set ret_valid = (m.retention is not none and m.mature_follows > 0) %}
+    {% set ret_pct = (100 * m.retention)|round(1) if ret_valid else 0 %}
+    <article class="insight-card">
+      <div class="insight-card-top">
+        <div class="insight-creator">
+          <span class="creator-ring sm" aria-hidden="true">
+            <span class="creator-avatar">{{ m.handle[0]|upper }}</span>
+          </span>
+          <div class="insight-creator-meta">
+            <div class="who">@{{ m.handle }}</div>
+            <div class="insight-product">{{ m.emoji }} {{ m.product }}</div>
+          </div>
+        </div>
+        <div class="insight-badges">
+          {% if not m.button_enabled %}<span class="chip">Not eligible</span>
+          {% elif m.paused %}<span class="chip bad">Paused</span>
+          {% elif m.discounted > 0.5 * m.raw_taps and m.raw_taps > 0 %}<span class="chip warn">Filtered</span>
+          {% else %}<span class="chip ok">Active</span>{% endif %}
+        </div>
+      </div>
+
+      <div class="insight-rank-row">
+        <span class="insight-rank-label">Trust Rank <strong>#{{ trust_rank[m.id] }}</strong></span>
+        {% if move > 0 %}
+          <span class="rank-move up">#{{ naive_rank[m.id] }} &rarr; #{{ trust_rank[m.id] }}</span>
+        {% elif move < 0 %}
+          <span class="rank-move down">#{{ naive_rank[m.id] }} &rarr; #{{ trust_rank[m.id] }}</span>
+        {% else %}
+          <span class="rank-move flat">#{{ naive_rank[m.id] }} &rarr; #{{ trust_rank[m.id] }}</span>
+        {% endif %}
+      </div>
+
+      <div class="insight-metrics-grid">
+        <div class="im-cell">
+          <span class="im-val">{{ m.public_count }}</span>
+          <span class="im-lbl">Shown</span>
+        </div>
+        <div class="im-cell">
+          <span class="im-val">{{ '{:,}'.format(m.raw_taps) }}</span>
+          <span class="im-lbl">Raw taps</span>
+        </div>
+        <div class="im-cell">
+          <span class="im-val">{{ '%.1f'|format(100 * m.raw_tap_rate) }}%</span>
+          <span class="im-lbl">Tap rate</span>
+        </div>
+        <div class="im-cell">
+          <span class="im-val">{{ m.reports }}{% if m.dms %} <small>({{ '%.0f'|format(100 * m.report_rate) }}%)</small>{% endif %}</span>
+          <span class="im-lbl">Reports</span>
+        </div>
+      </div>
+
+      <div class="insight-bars">
+        <div class="bar-row">
+          <div class="bar-head">
+            <span>Link-Click Rate</span>
+            <span class="bar-val">{% if m.dms == 0 %}n/a{% else %}{{ '%.0f'|format(100 * m.click_rate) }}%{% endif %}</span>
+          </div>
+          <div class="bar-track">
+            <div class="bar-fill bar-blue" style="width: {{ click_pct }}%"></div>
+          </div>
+        </div>
+        <div class="bar-row">
+          <div class="bar-head">
+            <span>7-Day Follow Retention</span>
+            <span class="bar-val">{% if m.retention is none %}No follow gate{% elif m.mature_follows == 0 %}n/a{% else %}{{ '%.0f'|format(100 * m.retention) }}%{% endif %}</span>
+          </div>
+          <div class="bar-track">
+            <div class="bar-fill bar-green" style="width: {{ ret_pct }}%"></div>
+          </div>
+        </div>
+      </div>
+    </article>
   {% endfor %}
-  </tbody>
-</table>
-</div>
-<p class="muted small">Click rate and retention are smoothed toward 50% when a Reel has little data, so a handful of events can't swing the score. "Taps discounted" means more than half of its raw taps were filtered out.</p>
-
-<h2>How a Reel is scored</h2>
-<div class="two">
-  <div class="panel">
-    <h3>Which taps count</h3>
-    <ol>
-      <li>One tap per account per Reel.</li>
-      <li>The account must be at least {{ r.MIN_ACCOUNT_AGE_DAYS }} days old with activity ≥ {{ r.MIN_ACTIVITY }}.</li>
-      <li>Burst cap: in any {{ r.BURST_BUCKET_MIN }}-minute window, keep at most max({{ r.BURST_FLOOR }}, {{ r.BURST_MULT }} × the median window).</li>
-      <li>The public number is rounded down (for example "8.2K+") so tiny manipulations don't show.</li>
-    </ol>
   </div>
-  <div class="panel">
-    <h3>Ranking score</h3>
-    <pre>like_rate
-+ {{ r.TAP_WEIGHT }} × valid_tap_rate
-    × (quality / 0.5)
-    × report_penalty
 
-quality = ½ link-click rate + ½ 7-day retention
-         (smoothed toward 0.5 for small samples)
-report_penalty = 1 − {{ r.REPORT_PENALTY_SLOPE|int }} × report_rate
-Auto-pause at ≥ {{ r.PAUSE_MIN_REPORTS }} reports and ≥ {{ (100 * r.PAUSE_MIN_RATE)|int }}% of DMs</pre>
-  </div>
+  <details class="insights-details">
+    <summary>How ranking &amp; trust filters work</summary>
+    <div class="insights-details-body">
+      <div class="panel">
+        <h3>Which taps count</h3>
+        <ol>
+          <li>One tap per account per Reel.</li>
+          <li>Account must be &ge; {{ r.MIN_ACCOUNT_AGE_DAYS }} days old with activity &ge; {{ r.MIN_ACTIVITY }}.</li>
+          <li>Burst cap: in any {{ r.BURST_BUCKET_MIN }}-minute window, keep at most max({{ r.BURST_FLOOR }}, {{ r.BURST_MULT }} &times; median).</li>
+          <li>Public count rounds down (e.g. "8.2K+") to hide minor manipulation.</li>
+        </ol>
+      </div>
+      <div class="panel">
+        <h3>Trust ranking formula</h3>
+        <pre>like_rate
++ {{ r.TAP_WEIGHT }} &times; valid_tap_rate
+    &times; (quality / 0.5)
+    &times; report_penalty
+
+quality = 0.5 &times; click_rate + 0.5 &times; retention
+report_penalty = 1 &minus; {{ r.REPORT_PENALTY_SLOPE|int }} &times; report_rate
+Auto-pause at &ge; {{ r.PAUSE_MIN_REPORTS }} reports &amp; &ge; {{ (100 * r.PAUSE_MIN_RATE)|int }}% of DMs</pre>
+      </div>
+    </div>
+  </details>
 </div>
-
-<p><button class="btn small ghost" id="reset">Reset demo data</button></p>
-{% endblock %}
-
-{% block scripts %}
-<script>
-  document.getElementById('reset').addEventListener('click', async () => {
-    await fetch('/api/reset', { method: 'POST' });
-    location.reload();
-  });
-</script>
 {% endblock %}

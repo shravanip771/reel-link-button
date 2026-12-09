@@ -16,6 +16,16 @@ from util import iso, now_utc
 
 VIEWER_ID = 1  # the demo viewer ("you")
 
+KEYWORDS = {
+    "study.with.sneha": "NOTES",
+    "quickdeals.store": "DEAL",
+    "giveaway.king": "ENTER",
+}
+
+
+def _reel_keyword(handle: str) -> str:
+    return KEYWORDS.get(handle, "LINK")
+
 
 def create_app(db_path: str | None = None) -> Flask:
     app = Flask(__name__)
@@ -42,13 +52,31 @@ def create_app(db_path: str | None = None) -> Flask:
         comments: dict[int, list] = {}
         for c in db.execute("SELECT * FROM comments ORDER BY id"):
             comments.setdefault(c["reel_id"], []).append(c)
+        keywords = {m["id"]: _reel_keyword(m["handle"]) for m in items}
         return render_template(
-            "feed.html", items=items, tapped=tapped, following=following, mode=mode, comments=comments
+            "feed.html", items=items, tapped=tapped, following=following, mode=mode, comments=comments, keywords=keywords
         )
 
     @app.get("/dms")
     def dms():
+        mode = "naive" if request.args.get("rank") == "naive" else "trust"
         db = database.get_db()
+        following = {
+            r["creator_id"]
+            for r in db.execute("SELECT creator_id FROM follows WHERE user_id = ? AND ended_ts IS NULL", (VIEWER_ID,))
+        }
+        keyword_rows = db.execute(
+            """SELECT kd.id, kd.reel_id, kd.keyword, kd.ts, kd.unlocked, kd.last_reply, kd.bot_error,
+                      r.product, r.link_url, r.paused, u.handle, u.id AS creator_id,
+                      d.id AS dm_id, d.clicked_ts, d.reported_ts
+               FROM keyword_dms kd
+               JOIN reels r ON r.id = kd.reel_id
+               JOIN users u ON u.id = r.creator_id
+               LEFT JOIN dms d ON d.user_id = kd.user_id AND d.reel_id = kd.reel_id
+               WHERE kd.user_id = ? ORDER BY kd.ts DESC""",
+            (VIEWER_ID,),
+        ).fetchall()
+        kw_reels = {r["reel_id"] for r in keyword_rows}
         rows = db.execute(
             """SELECT d.id, d.ts, d.clicked_ts, d.reported_ts, r.id AS reel_id, r.product, r.link_url,
                       r.paused, u.handle, u.id AS creator_id
@@ -56,10 +84,12 @@ def create_app(db_path: str | None = None) -> Flask:
                WHERE d.user_id = ? ORDER BY d.ts DESC""",
             (VIEWER_ID,),
         ).fetchall()
-        return render_template("dms.html", dms=rows)
+        rows = [r for r in rows if r["reel_id"] not in kw_reels]
+        return render_template("dms.html", dms=rows, keyword_dms=keyword_rows, following=following, mode=mode)
 
     @app.get("/dashboard")
     def dashboard():
+        mode = "naive" if request.args.get("rank") == "naive" else "trust"
         db = database.get_db()
         items = metrics.compute_all(db)
         naive_rank = {m["id"]: i for i, m in enumerate(sorted(items, key=lambda m: -m["naive_score"]), start=1)}
@@ -79,6 +109,7 @@ def create_app(db_path: str | None = None) -> Flask:
             trust_rank=trust_rank,
             totals=totals,
             r=ranking,
+            mode=mode,
         )
 
     # -------------------------------------------------------------------- API
@@ -130,6 +161,26 @@ def create_app(db_path: str | None = None) -> Flask:
         msg = f"Link sent to your DMs. You now follow @{reel['handle']}." if followed else "Link sent to your DMs."
         return jsonify(ok=True, already=False, followed=followed, public_count=m["public_count"], message=msg)
 
+    @app.post("/api/creator/<int:creator_id>/follow")
+    def follow_creator(creator_id: int):
+        db = database.get_db()
+        now = iso(now_utc())
+        existing = db.execute(
+            "SELECT id, ended_ts FROM follows WHERE user_id = ? AND creator_id = ?", (VIEWER_ID, creator_id)
+        ).fetchone()
+        if existing is None:
+            db.execute(
+                "INSERT INTO follows (user_id, creator_id, ts, via_button, via_reel_id) VALUES (?,?,?,?,?)",
+                (VIEWER_ID, creator_id, now, 0, None),
+            )
+        elif existing["ended_ts"] is not None:
+            db.execute(
+                "UPDATE follows SET ts = ?, ended_ts = NULL, via_button = 0, via_reel_id = NULL WHERE id = ?",
+                (now, existing["id"]),
+            )
+        db.commit()
+        return jsonify(ok=True, following=True)
+
     @app.post("/api/creator/<int:creator_id>/unfollow")
     def unfollow(creator_id: int):
         db = database.get_db()
@@ -139,6 +190,109 @@ def create_app(db_path: str | None = None) -> Flask:
         )
         db.commit()
         return jsonify(ok=True, changed=cur.rowcount > 0)
+
+    @app.post("/api/reel/<int:reel_id>/comment")
+    def post_comment(reel_id: int):
+        db = database.get_db()
+        reel = db.execute(
+            "SELECT r.id, u.handle FROM reels r JOIN users u ON u.id = r.creator_id WHERE r.id = ?", (reel_id,)
+        ).fetchone()
+        if reel is None:
+            return jsonify(error="not_found", message="Reel not found."), 404
+        payload = request.get_json(silent=True) or {}
+        body = (payload.get("body") or request.form.get("body") or "").strip()
+        if not body:
+            return jsonify(error="empty", message="Please enter a comment."), 400
+        cur = db.execute(
+            "INSERT INTO comments (reel_id, author, body, likes, is_creator) VALUES (?,?,?,?,?)",
+            (reel_id, "you", body, 0, 0),
+        )
+        kw = _reel_keyword(reel["handle"])
+        triggered = kw.lower() in body.lower() or "link" in body.lower()
+        if triggered:
+            now = iso(now_utc())
+            existing = db.execute(
+                "SELECT id FROM keyword_dms WHERE user_id = ? AND reel_id = ?", (VIEWER_ID, reel_id)
+            ).fetchone()
+            if existing is None:
+                db.execute(
+                    "INSERT INTO keyword_dms (user_id, reel_id, keyword, ts, unlocked) VALUES (?,?,?,?,0)",
+                    (VIEWER_ID, reel_id, kw, now),
+                )
+            else:
+                db.execute(
+                    "UPDATE keyword_dms SET keyword = ?, ts = ? WHERE id = ?", (kw, now, existing["id"])
+                )
+        db.commit()
+        count = db.execute("SELECT COUNT(*) FROM comments WHERE reel_id = ?", (reel_id,)).fetchone()[0]
+        msg = f"Comment posted! Check your DMs from @{reel['handle']}." if triggered else "Comment posted."
+        return jsonify(
+            ok=True,
+            comment={"id": cur.lastrowid, "author": "you", "body": body, "likes": 0, "is_creator": 0},
+            comment_count=count,
+            triggered_dm=triggered,
+            keyword=kw,
+            message=msg,
+        )
+
+    @app.post("/api/keyword_dm/<int:kd_id>/reply")
+    def reply_keyword_dm(kd_id: int):
+        db = database.get_db()
+        kd = db.execute(
+            """SELECT kd.*, r.product, r.link_url, r.paused, u.handle, u.id AS creator_id
+               FROM keyword_dms kd
+               JOIN reels r ON r.id = kd.reel_id
+               JOIN users u ON u.id = r.creator_id
+               WHERE kd.id = ? AND kd.user_id = ?""",
+            (kd_id, VIEWER_ID),
+        ).fetchone()
+        if kd is None:
+            return jsonify(error="not_found"), 404
+        payload = request.get_json(silent=True) or {}
+        text = (payload.get("text") or "").strip()
+        if not text:
+            return jsonify(error="empty", message="Please enter a reply."), 400
+
+        is_following = db.execute(
+            "SELECT 1 FROM follows WHERE user_id = ? AND creator_id = ? AND ended_ts IS NULL",
+            (VIEWER_ID, kd["creator_id"]),
+        ).fetchone() is not None
+
+        if "yes" in text.lower():
+            if not is_following:
+                msg = f"Looks like you haven't followed @{kd['handle']} yet! Tap Follow above and reply YES."
+                db.execute("UPDATE keyword_dms SET last_reply = ?, bot_error = ? WHERE id = ?", (text, msg, kd_id))
+                db.commit()
+                return jsonify(ok=True, unlocked=False, following=False, reply=text, bot_message=msg)
+
+            now = iso(now_utc())
+            db.execute("UPDATE keyword_dms SET unlocked = 1, last_reply = ?, bot_error = NULL WHERE id = ?", (text, kd_id))
+            db.execute(
+                "INSERT OR IGNORE INTO dms (user_id, reel_id, ts) VALUES (?,?,?)",
+                (VIEWER_ID, kd["reel_id"], now),
+            )
+            db.commit()
+            dm = db.execute(
+                "SELECT id, clicked_ts, reported_ts FROM dms WHERE user_id = ? AND reel_id = ?",
+                (VIEWER_ID, kd["reel_id"]),
+            ).fetchone()
+            return jsonify(
+                ok=True,
+                unlocked=True,
+                following=True,
+                reply=text,
+                dm_id=dm["id"],
+                product=kd["product"],
+                link_url=kd["link_url"],
+                paused=bool(kd["paused"]),
+                clicked_ts=dm["clicked_ts"],
+                reported_ts=dm["reported_ts"],
+            )
+
+        msg = f"Reply YES once you've followed @{kd['handle']} to unlock your link."
+        db.execute("UPDATE keyword_dms SET last_reply = ?, bot_error = ? WHERE id = ?", (text, msg, kd_id))
+        db.commit()
+        return jsonify(ok=True, unlocked=False, following=is_following, reply=text, bot_message=msg)
 
     @app.post("/api/dm/<int:dm_id>/click")
     def click_link(dm_id: int):
