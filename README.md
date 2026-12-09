@@ -2,6 +2,7 @@
 
 > **Independent student project. Not affiliated with or endorsed by Instagram or Meta.** Every user, creator, Reel and number in this repo is synthetic. Nothing here talks to Instagram.
 
+https://github.com/user-attachments/assets/81b33bd6-e23e-429e-b17c-31e87a4f5ed7
 ## The problem
 
 Creators who share products in Reels (bangles, tops, study PDFs) often say *"comment LINK and I'll DM you."* For the viewer that means:
